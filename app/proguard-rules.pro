@@ -1,0 +1,2 @@
+-keep class com.aks.videosplitter.** { *; }
+-keepattributes JavascriptInterface

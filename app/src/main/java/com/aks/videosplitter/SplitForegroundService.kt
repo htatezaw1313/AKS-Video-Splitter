@@ -1,0 +1,421 @@
+package com.aks.videosplitter
+
+import android.app.*
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.media.*
+import android.net.Uri
+import android.os.*
+import androidx.core.app.NotificationCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
+
+class SplitForegroundService : Service() {
+
+    companion object {
+        const val CHANNEL_ID = "aks_splitter_channel"
+        const val NOTIF_ID = 9101
+        const val NOTIF_DONE_ID = 9102
+        const val ACTION_START = "com.aks.videosplitter.ACTION_START"
+        const val ACTION_CANCEL = "com.aks.videosplitter.ACTION_CANCEL"
+        const val EXTRA_URI = "video_uri"
+        const val EXTRA_NAME = "video_name"
+        const val EXTRA_SIZE = "video_size"
+        const val EXTRA_SPLIT_SEC = "split_sec"
+        const val EXTRA_PROJECT_ID = "project_id"
+
+        @Volatile var isRunning = false
+        var listener: ((JSONObject) -> Unit)? = null
+    }
+
+    private val cancelled = AtomicBoolean(false)
+    private var wakeLock: PowerManager.WakeLock? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannels()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_CANCEL -> {
+                cancelled.set(true)
+                return START_NOT_STICKY
+            }
+            ACTION_START -> {
+                val uriStr = intent.getStringExtra(EXTRA_URI) ?: run { stopSelf(); return START_NOT_STICKY }
+                val name = intent.getStringExtra(EXTRA_NAME) ?: "Video.mp4"
+                val sizeBytes = intent.getLongExtra(EXTRA_SIZE, 0L)
+                val splitSec = intent.getLongExtra(EXTRA_SPLIT_SEC, 300L).coerceAtLeast(2L)
+                val projectId = intent.getStringExtra(EXTRA_PROJECT_ID) ?: ("proj_" + System.currentTimeMillis())
+
+                cancelled.set(false)
+                isRunning = true
+                startForegroundCompat(0, "AKS Fast Splitter စတင်နေသည်...")
+                acquireWakeLock()
+
+                Thread {
+                    runFastSplit(Uri.parse(uriStr), name, sizeBytes, splitSec, projectId)
+                }.start()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun runFastSplit(videoUri: Uri, videoName: String, sizeBytes: Long, splitSec: Long, projectId: String) {
+        val projDir = ProjectStore.getProjectDir(applicationContext, projectId)
+        val pfd = try {
+            contentResolver.openFileDescriptor(videoUri, "r")
+        } catch (e: Exception) {
+            emitEvent("error", projectId, 0, "ဗီဒီယိုဖိုင် ဖွင့်၍မရပါ: ${e.localizedMessage}", null)
+            finishService()
+            return
+        }
+
+        if (pfd == null) {
+            emitEvent("error", projectId, 0, "ဗီဒီယိုဖိုင် ဖွင့်၍မရပါ", null)
+            finishService()
+            return
+        }
+
+        val extractor = MediaExtractor()
+        var muxer: MediaMuxer? = null
+
+        try {
+            // 1. Grab metadata & thumbnail directly from FD (zero full-file copy!)
+            var totalDurMs = 0L
+            var rotationDeg = 0
+            val mmr = MediaMetadataRetriever()
+            try {
+                mmr.setDataSource(pfd.fileDescriptor)
+                totalDurMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                rotationDeg = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                val bmp = mmr.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: mmr.getFrameAtTime(0L)
+                if (bmp != null) {
+                    val scaled = scaleThumb(bmp, 360)
+                    FileOutputStream(File(projDir, "thumb.jpg")).use { fos ->
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 82, fos)
+                    }
+                    if (scaled !== bmp) scaled.recycle()
+                    bmp.recycle()
+                }
+            } catch (_: Exception) {
+            } finally {
+                try { mmr.release() } catch (_: Exception) {}
+            }
+
+            extractor.setDataSource(pfd.fileDescriptor)
+
+            var srcVideoTrack = -1
+            var srcAudioTrack = -1
+            var videoFormat: MediaFormat? = null
+            var audioFormat: MediaFormat? = null
+            var maxBufSize = 2 * 1024 * 1024
+
+            for (i in 0 until extractor.trackCount) {
+                val fmt = extractor.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
+                if (srcVideoTrack < 0 && mime.startsWith("video/")) {
+                    srcVideoTrack = i
+                    videoFormat = fmt
+                    if (totalDurMs <= 0L && fmt.containsKey(MediaFormat.KEY_DURATION)) {
+                        totalDurMs = fmt.getLong(MediaFormat.KEY_DURATION) / 1000L
+                    }
+                    if (rotationDeg == 0 && fmt.containsKey(MediaFormat.KEY_ROTATION)) {
+                        rotationDeg = fmt.getInteger(MediaFormat.KEY_ROTATION)
+                    }
+                    if (fmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                        maxBufSize = maxOf(maxBufSize, fmt.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
+                    }
+                } else if (srcAudioTrack < 0 && mime.startsWith("audio/")) {
+                    srcAudioTrack = i
+                    audioFormat = fmt
+                }
+            }
+
+            if (srcVideoTrack < 0 || videoFormat == null) {
+                throw IllegalStateException("ဗီဒီယို Track မတွေ့ပါ (MP4/MOV/MKV ဖိုင်ရွေးပေးပါ)")
+            }
+
+            extractor.selectTrack(srcVideoTrack)
+            if (srcAudioTrack >= 0) extractor.selectTrack(srcAudioTrack)
+
+            val expectedParts = if (totalDurMs > 0) {
+                ((totalDurMs + (splitSec * 1000L) - 1) / (splitSec * 1000L)).toInt().coerceAtLeast(1)
+            } else 1
+
+            val partsArr = JSONArray()
+            val projJson = JSONObject().apply {
+                put("id", projectId)
+                put("name", videoName)
+                put("sizeBytes", sizeBytes)
+                put("totalDurMs", totalDurMs)
+                put("splitSec", splitSec)
+                put("expectedParts", expectedParts)
+                put("hasThumb", File(projDir, "thumb.jpg").exists())
+                put("status", "splitting")
+                put("progress", 0)
+                put("createdAt", System.currentTimeMillis())
+                put("parts", partsArr)
+            }
+            ProjectStore.saveProjectJson(applicationContext, projJson)
+            emitEvent("project_created", projectId, 0, "အပိုင်းခွဲနေသည် (Part-1)...", projJson)
+
+            val buffer = ByteBuffer.allocateDirect(maxBufSize.coerceAtMost(8 * 1024 * 1024))
+            val info = MediaCodec.BufferInfo()
+            val targetDurUs = splitSec * 1_000_000L
+            val splitToleranceUs = 250_000L // 0.25s keyframe snap window
+
+            var partIndex = 1
+            var currentOutFile = File(projDir, "Part-$partIndex.mp4")
+            var muxVideoTrack = -1
+            var muxAudioTrack = -1
+            var muxStarted = false
+            var wroteVideoFrame = false
+            var segStartUs = -1L
+            var segEndUs = 0L
+            var lastNotifyMs = 0L
+
+            fun openNewMuxer(outFile: File): MediaMuxer {
+                val m = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                if (rotationDeg != 0) m.setOrientationHint(rotationDeg)
+                muxVideoTrack = m.addTrack(videoFormat)
+                muxAudioTrack = if (audioFormat != null) {
+                    try { m.addTrack(audioFormat) } catch (_: Exception) { -1 }
+                } else -1
+                m.start()
+                muxStarted = true
+                wroteVideoFrame = false
+                return m
+            }
+
+            fun finalizeCurrentPart(endUs: Long) {
+                val m = muxer ?: return
+                muxer = null
+                try {
+                    if (muxStarted && wroteVideoFrame) {
+                        m.stop()
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    try { m.release() } catch (_: Exception) {}
+                }
+                muxStarted = false
+
+                if (wroteVideoFrame && currentOutFile.exists() && currentOutFile.length() > 1024) {
+                    val startMs = (segStartUs.coerceAtLeast(0L)) / 1000L
+                    val endMs = (endUs.coerceAtLeast(segStartUs)) / 1000L
+                    val partObj = JSONObject().apply {
+                        put("index", partIndex)
+                        put("title", "Part-$partIndex")
+                        put("fileName", currentOutFile.name)
+                        put("startMs", startMs)
+                        put("endMs", endMs)
+                        put("durationMs", (endMs - startMs).coerceAtLeast(500L))
+                        put("sizeBytes", currentOutFile.length())
+                        put("saved", false)
+                    }
+                    partsArr.put(partObj)
+                    val pct = if (totalDurMs > 0) ((endMs * 99) / totalDurMs).toInt().coerceIn(1, 99) else 50
+                    projJson.put("progress", pct)
+                    ProjectStore.saveProjectJson(applicationContext, projJson)
+                    updateNotif(pct, "$videoName ($pct%)", "Part-$partIndex ပြီးပြီ • နောက်အပိုင်း ခွဲနေသည်...")
+                    emitEvent("part_done", projectId, pct, "Part-$partIndex ပြီးပါပြီ", projJson)
+                } else {
+                    currentOutFile.delete()
+                }
+            }
+
+            muxer = openNewMuxer(currentOutFile)
+
+            while (!cancelled.get()) {
+                val trackIdx = extractor.sampleTrackIndex
+                if (trackIdx < 0) break
+
+                buffer.clear()
+                val sampleSize = extractor.readSampleData(buffer, 0)
+                if (sampleSize < 0) break
+
+                val sampleTimeUs = extractor.sampleTime
+                val sampleFlags = extractor.sampleFlags
+                val isVideo = (trackIdx == srcVideoTrack)
+                val isKeyFrame = isVideo && ((sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0)
+
+                if (segStartUs < 0L) {
+                    segStartUs = sampleTimeUs
+                }
+
+                // Cut cleanly on Keyframe once segment reaches requested duration
+                if (isKeyFrame && wroteVideoFrame && (sampleTimeUs - segStartUs) >= (targetDurUs - splitToleranceUs)) {
+                    finalizeCurrentPart(sampleTimeUs)
+                    partIndex++
+                    currentOutFile = File(projDir, "Part-$partIndex.mp4")
+                    segStartUs = sampleTimeUs
+                    muxer = openNewMuxer(currentOutFile)
+                }
+
+                val targetMuxTrack = if (isVideo) muxVideoTrack else muxAudioTrack
+                if (targetMuxTrack >= 0 && muxer != null) {
+                    val relPtsUs = (sampleTimeUs - segStartUs).coerceAtLeast(0L)
+                    var muxFlags = 0
+                    if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                        muxFlags = muxFlags or MediaCodec.BUFFER_FLAG_KEY_FRAME
+                    }
+                    info.offset = 0
+                    info.size = sampleSize
+                    info.presentationTimeUs = relPtsUs
+                    info.flags = muxFlags
+                    muxer!!.writeSampleData(targetMuxTrack, buffer, info)
+                    if (isVideo) {
+                        wroteVideoFrame = true
+                        if (sampleTimeUs > segEndUs) segEndUs = sampleTimeUs
+                    }
+                }
+
+                val now = System.currentTimeMillis()
+                if (now - lastNotifyMs > 350 && totalDurMs > 0) {
+                    lastNotifyMs = now
+                    val curMs = sampleTimeUs / 1000L
+                    val pct = ((curMs * 99) / totalDurMs).toInt().coerceIn(0, 99)
+                    projJson.put("progress", pct)
+                    updateNotif(pct, "$videoName ($pct%)", "Part-$partIndex ခွဲနေသည်... ($pct%)")
+                    emitEvent("progress", projectId, pct, "Part-$partIndex ခွဲနေသည်...", null)
+                }
+
+                extractor.advance()
+            }
+
+            if (cancelled.get()) {
+                try { muxer?.release() } catch (_: Exception) {}
+                ProjectStore.deleteProject(applicationContext, projectId)
+                emitEvent("cancelled", projectId, 0, "အပိုင်းခွဲခြင်း ပယ်ဖျက်လိုက်ပါပြီ", null)
+            } else {
+                val finalEndUs = maxOf(segEndUs, totalDurMs * 1000L)
+                finalizeCurrentPart(finalEndUs)
+                projJson.put("status", "done")
+                projJson.put("progress", 100)
+                ProjectStore.saveProjectJson(applicationContext, projJson)
+                showDoneNotif(videoName, "စုစုပေါင်း ${partsArr.length()} ပိုင်း ခွဲပြီးပါပြီ (Private Project)")
+                emitEvent("done", projectId, 100, "${partsArr.length()} ပိုင်း ခွဲပြီးပါပြီ ✓", projJson)
+            }
+        } catch (e: Exception) {
+            try { muxer?.release() } catch (_: Exception) {}
+            val msg = e.localizedMessage ?: "အပိုင်းခွဲရာတွင် Error ဖြစ်သွားပါသည်"
+            emitEvent("error", projectId, 0, msg, null)
+        } finally {
+            try { extractor.release() } catch (_: Exception) {}
+            try { pfd.close() } catch (_: Exception) {}
+            finishService()
+        }
+    }
+
+    private fun scaleThumb(src: Bitmap, maxW: Int): Bitmap {
+        if (src.width <= maxW) return src
+        val ratio = maxW.toFloat() / src.width.toFloat()
+        val h = (src.height * ratio).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(src, maxW, h, true)
+    }
+
+    private fun emitEvent(type: String, projectId: String, pct: Int, message: String, project: JSONObject?) {
+        val ev = JSONObject().apply {
+            put("type", type)
+            put("projectId", projectId)
+            put("pct", pct)
+            put("message", message)
+            if (project != null) put("project", project)
+        }
+        mainHandler.post { listener?.invoke(ev) }
+    }
+
+    private fun finishService() {
+        isRunning = false
+        releaseWakeLock()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun startForegroundCompat(pct: Int, text: String) {
+        val n = buildNotif(pct, "AKS Video Splitter", text)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(NOTIF_ID, n)
+        }
+    }
+
+    private fun buildNotif(pct: Int, title: String, text: String): Notification {
+        val openPi = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val cancelPi = PendingIntent.getService(
+            this, 1,
+            Intent(this, SplitForegroundService::class.java).apply { action = ACTION_CANCEL },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_split)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setProgress(100, pct, pct == 0)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openPi)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelPi)
+            .build()
+    }
+
+    private fun updateNotif(pct: Int, title: String, text: String) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(NOTIF_ID, buildNotif(pct, title, text))
+    }
+
+    private fun showDoneNotif(title: String, text: String) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val openPi = PendingIntent.getActivity(
+            this, 2,
+            Intent(this, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val n = NotificationCompat.Builder(this, "${CHANNEL_ID}_done")
+            .setSmallIcon(R.drawable.ic_stat_split)
+            .setContentTitle("အပိုင်းခွဲပြီးပါပြီ: $title")
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setContentIntent(openPi)
+            .build()
+        nm.notify(NOTIF_DONE_ID, n)
+    }
+
+    private fun createChannels() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "AKS Splitter Progress", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel("${CHANNEL_ID}_done", "AKS Splitter Complete", NotificationManager.IMPORTANCE_DEFAULT))
+        }
+    }
+
+    private fun acquireWakeLock() {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AKSSplitter::WakeLock")
+            wakeLock?.acquire(2 * 60 * 60 * 1000L)
+        } catch (_: Exception) {}
+    }
+
+    private fun releaseWakeLock() {
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
+        wakeLock = null
+    }
+}

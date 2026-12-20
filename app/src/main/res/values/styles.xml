@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.AKSSplitter" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:statusBarColor">#070A12</item>
+        <item name="android:navigationBarColor">#070A12</item>
+        <item name="android:windowBackground">#070A12</item>
+    </style>
+</resources>

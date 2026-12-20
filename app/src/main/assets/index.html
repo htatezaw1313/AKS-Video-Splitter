@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
+<title>AKS Video Splitter</title>
+<style>
+  :root {
+    --bg: #070A12;
+    --bg2: #0D1322;
+    --glass: rgba(20, 28, 48, 0.78);
+    --glass-border: rgba(94, 155, 255, 0.22);
+    --text: #F4F7FF;
+    --muted: #8C9BB8;
+    --cyan: #00D4FF;
+    --purple: #7B61FF;
+    --blue: #0A84FF;
+    --yellow: #FFD60A;
+    --green: #32D74B;
+    --danger: #FF453A;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: radial-gradient(circle at 18% 0%, #121D3A 0%, var(--bg) 52%);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Noto Sans Myanmar", Roboto, sans-serif;
+    overflow: hidden;
+  }
+
+  .slide {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    background: radial-gradient(circle at 18% 0%, #121D3A 0%, var(--bg) 52%);
+    transition: transform 0.24s cubic-bezier(.22,.9,.32,1), opacity 0.2s ease;
+    transform: translateX(100%); opacity: 0; pointer-events: none; z-index: 1;
+  }
+  .slide.active { transform: translateX(0); opacity: 1; pointer-events: auto; z-index: 5; }
+  .slide.left { transform: translateX(-24%); opacity: 0.4; }
+
+  /* HOME HEADER */
+  .home-head {
+    padding: 14px 14px 10px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+  }
+  .brand { font-size: 20px; font-weight: 900; letter-spacing: -0.3px; }
+  .brand span {
+    background: linear-gradient(90deg, var(--cyan), var(--purple));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .sub-brand { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .pill-badge {
+    font-size: 11px; font-weight: 800; color: var(--cyan);
+    background: rgba(0,212,255,0.12); border: 1px solid rgba(0,212,255,0.38);
+    padding: 5px 10px; border-radius: 999px; white-space: nowrap;
+  }
+
+  .scroll-body { flex: 1; overflow-y: auto; padding: 0 14px 92px; }
+
+  /* COMPACT GLASS HERO CARD */
+  .hero-card {
+    background: linear-gradient(135deg, rgba(16,32,64,0.88), rgba(26,20,56,0.82));
+    border: 1px solid rgba(0,212,255,0.34);
+    border-radius: 16px; padding: 14px; margin-bottom: 12px;
+    box-shadow: 0 8px 26px rgba(0,0,0,0.42);
+  }
+  .hero-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .hero-title { font-size: 14px; font-weight: 800; color: #fff; }
+  .hero-sub { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+  .hero-btn {
+    margin-top: 11px; width: 100%; border: none; border-radius: 12px;
+    padding: 11px 14px; font-size: 13px; font-weight: 900; color: #fff; cursor: pointer;
+    background: linear-gradient(90deg, var(--cyan), var(--blue), var(--purple));
+    box-shadow: 0 6px 18px rgba(0,164,255,0.32);
+  }
+
+  /* SEARCH */
+  .search-box {
+    width: 100%; background: rgba(17,24,42,0.85); border: 1px solid var(--glass-border);
+    color: var(--text); border-radius: 12px; padding: 10px 13px; font-size: 13px; outline: none;
+    margin-bottom: 12px;
+  }
+
+  .sec-row {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 11px; font-weight: 800; color: var(--muted); letter-spacing: 0.4px; margin-bottom: 8px;
+  }
+  .sec-row b { color: var(--yellow); }
+
+  /* COMPACT PROJECT CARD (Horizontal Glass Style) */
+  .proj-list { display: flex; flex-direction: column; gap: 10px; }
+  .proj-card {
+    position: relative; display: flex; align-items: center; gap: 11px;
+    background: var(--glass); border: 1px solid var(--glass-border);
+    border-radius: 15px; padding: 10px; cursor: pointer;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+  }
+  .proj-card:active { transform: scale(0.988); }
+  .proj-thumb {
+    position: relative; width: 78px; height: 78px; border-radius: 11px; overflow: hidden;
+    background: linear-gradient(135deg, #132245, #23184A); flex-shrink: 0;
+    border: 1px solid rgba(255,255,255,0.12); display: flex; align-items: center; justify-content: center;
+  }
+  .proj-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb-dur {
+    position: absolute; right: 4px; bottom: 4px; font-size: 9.5px; font-weight: 800;
+    background: rgba(0,0,0,0.78); color: #fff; padding: 2px 5px; border-radius: 5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .proj-info { flex: 1; min-width: 0; }
+  .proj-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+  .proj-name {
+    font-size: 13.5px; font-weight: 800; color: #fff;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .proj-del {
+    background: transparent; border: none; color: var(--muted); font-size: 15px;
+    padding: 0 2px; cursor: pointer; flex-shrink: 0;
+  }
+  .proj-priv { font-size: 10.5px; color: var(--yellow); font-weight: 700; margin-top: 2px; }
+  .proj-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .tag {
+    font-size: 10px; font-weight: 800; padding: 3px 7px; border-radius: 999px;
+    background: rgba(0,212,255,0.13); color: var(--cyan); border: 1px solid rgba(0,212,255,0.28);
+  }
+  .tag.gold {
+    background: rgba(255,214,10,0.13); color: var(--yellow); border-color: rgba(255,214,10,0.32);
+  }
+  .proj-meta {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    font-size: 10.5px; color: var(--muted); margin-top: 6px;
+  }
+  .open-chip {
+    font-size: 10px; font-weight: 800; color: var(--cyan); white-space: nowrap;
+  }
+  .mini-prog {
+    width: 100%; height: 4px; background: rgba(255,255,255,0.1); border-radius: 99px;
+    overflow: hidden; margin-top: 6px;
+  }
+  .mini-prog-fill {
+    height: 100%; background: linear-gradient(90deg, var(--cyan), var(--yellow));
+    transition: width 0.25s ease;
+  }
+
+  .fab {
+    position: fixed; right: 16px; bottom: 20px; z-index: 15;
+    border: none; border-radius: 999px; padding: 13px 18px;
+    font-size: 13.5px; font-weight: 900; color: #fff; cursor: pointer;
+    background: linear-gradient(135deg, var(--cyan), var(--blue), var(--purple));
+    box-shadow: 0 8px 24px rgba(0,180,255,0.45);
+  }
+
+  /* SLIDE 2: PARTS LIST */
+  .top-nav {
+    height: 54px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    background: rgba(8,12,22,0.92); border-bottom: 1px solid var(--glass-border); flex-shrink: 0;
+  }
+  .nav-back {
+    background: rgba(255,255,255,0.08); border: 1px solid var(--glass-border); color: #fff;
+    border-radius: 10px; padding: 7px 11px; font-size: 12.5px; font-weight: 800; cursor: pointer; white-space: nowrap;
+  }
+  .nav-title { flex: 1; min-width: 0; }
+  .nav-title b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nav-title span { font-size: 11px; color: var(--muted); }
+
+  .split-banner {
+    margin: 10px 14px 0; padding: 11px 13px; border-radius: 14px;
+    background: linear-gradient(135deg, rgba(0,212,255,0.12), rgba(123,97,255,0.14));
+    border: 1px solid rgba(0,212,255,0.35); display: none;
+  }
+  .part-list { padding: 12px 14px 32px; display: flex; flex-direction: column; gap: 9px; overflow-y: auto; flex: 1; }
+  .part-card {
+    display: flex; align-items: center; gap: 11px;
+    background: var(--glass); border: 1px solid var(--glass-border);
+    border-radius: 14px; padding: 10px 11px; cursor: pointer;
+  }
+  .part-badge {
+    width: 54px; height: 48px; border-radius: 10px; flex-shrink: 0;
+    background: linear-gradient(135deg, rgba(0,212,255,0.18), rgba(123,97,255,0.22));
+    border: 1px solid rgba(0,212,255,0.32);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    color: var(--cyan); font-weight: 900; font-size: 12px;
+  }
+  .part-badge small { font-size: 9px; color: var(--muted); font-weight: 700; }
+  .part-info { flex: 1; min-width: 0; }
+  .part-name { font-size: 14px; font-weight: 800; color: #fff; }
+  .part-sub { font-size: 11px; color: var(--muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .save-btn {
+    border: none; border-radius: 10px; padding: 8px 12px; font-size: 11.5px; font-weight: 900;
+    cursor: pointer; flex-shrink: 0; white-space: nowrap;
+    background: linear-gradient(135deg, var(--yellow), #FFB800); color: #111;
+  }
+  .save-btn.saved {
+    background: rgba(50,215,75,0.16); color: var(--green); border: 1px solid rgba(50,215,75,0.45);
+  }
+
+  /* SLIDE 3: MX PLAYER STYLE FULLSCREEN VIEWER */
+  #slidePlayer { background: #000; }
+  .mx-stage {
+    position: relative; width: 100%; height: 100%; background: #000;
+    display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none;
+  }
+  #mxVideo { width: 100%; height: 100%; object-fit: contain; background: #000; }
+  .mx-hud {
+    position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between;
+    pointer-events: none; opacity: 1; transition: opacity 0.2s ease; z-index: 10;
+  }
+  .mx-hud.hidden { opacity: 0; }
+  .mx-top {
+    padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: linear-gradient(180deg, rgba(0,0,0,0.82), transparent); pointer-events: auto;
+  }
+  .mx-hud.hidden .mx-top, .mx-hud.hidden .mx-bottom { pointer-events: none; }
+  .mx-btn {
+    background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.22);
+    color: #fff; border-radius: 10px; padding: 7px 11px; font-size: 12px; font-weight: 800; cursor: pointer;
+  }
+  .mx-title { flex: 1; font-size: 14px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mx-bottom {
+    padding: 10px 14px 18px; display: flex; flex-direction: column; gap: 8px;
+    background: linear-gradient(0deg, rgba(0,0,0,0.88), transparent); pointer-events: auto;
+  }
+  .mx-seek-row { display: flex; align-items: center; gap: 10px; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .mx-seek-row input[type=range] { flex: 1; accent-color: var(--cyan); }
+  .mx-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .mx-center-btns { display: flex; align-items: center; gap: 10px; }
+  .mx-play {
+    width: 44px; height: 44px; border-radius: 50%; border: none;
+    background: #fff; color: #000; font-size: 17px; font-weight: 900; cursor: pointer;
+  }
+  .mx-gesture-hud {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    background: rgba(10,14,24,0.88); border: 1px solid var(--cyan); color: #fff;
+    padding: 10px 18px; border-radius: 14px; font-size: 15px; font-weight: 900;
+    display: none; z-index: 20; pointer-events: none;
+  }
+  .mx-unlock {
+    position: absolute; left: 16px; top: 16px; z-index: 25; display: none;
+    background: rgba(0,0,0,0.75); border: 1px solid var(--yellow); color: var(--yellow);
+    border-radius: 10px; padding: 8px 13px; font-size: 12px; font-weight: 800; cursor: pointer;
+  }
+
+  /* NEW PROJECT SHEET */
+  .sheet-bg {
+    position: fixed; inset: 0; background: rgba(4,6,12,0.75); z-index: 40;
+    display: none; align-items: flex-end; justify-content: center;
+  }
+  .sheet-bg.open { display: flex; }
+  .sheet {
+    width: 100%; max-width: 560px; background: #101626;
+    border-top: 1px solid rgba(0,212,255,0.35); border-radius: 20px 20px 0 0;
+    padding: 16px 16px 26px; box-shadow: 0 -10px 30px rgba(0,0,0,0.75);
+  }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  .sheet-head b { font-size: 16px; }
+  .pick-box {
+    width: 100%; padding: 14px; border-radius: 14px; text-align: left;
+    background: rgba(255,255,255,0.04); border: 1.5px dashed rgba(0,212,255,0.45);
+    color: #fff; cursor: pointer; margin-bottom: 14px;
+  }
+  .time-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .time-cell label { display: block; font-size: 11px; color: var(--muted); font-weight: 700; margin-bottom: 5px; text-align: center; }
+  .time-cell input {
+    width: 100%; background: #182136; border: 1px solid var(--glass-border);
+    color: var(--yellow); border-radius: 11px; padding: 11px 6px; font-size: 18px;
+    font-weight: 900; text-align: center; outline: none;
+  }
+  .preset-row { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 14px; }
+  .preset-btn {
+    background: #182136; border: 1px solid var(--glass-border); color: var(--cyan);
+    padding: 6px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 800; cursor: pointer;
+  }
+  .est-box {
+    background: rgba(0,212,255,0.08); border: 1px solid rgba(0,212,255,0.25);
+    border-radius: 12px; padding: 10px 12px; font-size: 12px; color: #d8f4ff; margin-bottom: 14px;
+  }
+
+  .toast {
+    position: fixed; top: 14px; left: 14px; right: 14px; max-width: 520px; margin: 0 auto;
+    background: rgba(16,24,42,0.96); border: 1px solid var(--cyan); color: #fff;
+    padding: 10px 14px; border-radius: 13px; font-size: 12px; font-weight: 700; text-align: center;
+    display: none; z-index: 99; box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+  }
+</style>
+</head>
+<body>
+<div id="toast" class="toast"></div>
+
+<!-- ================= SLIDE 1: HOME PROJECTS ================= -->
+<div id="slideHome" class="slide active">
+  <div class="home-head">
+    <div>
+      <div class="brand"><span>AKS</span> Video Splitter</div>
+      <div class="sub-brand">Fast Lossless Splitter • Private Project Storage</div>
+    </div>
+    <div class="pill-badge">∞ No Size Limit</div>
+  </div>
+
+  <div class="scroll-body">
+    <div class="hero-card">
+      <div class="hero-top">
+        <div>
+          <div class="hero-title">✂ ဗီဒီယို အပိုင်းခွဲမည် (Lossless Fast)</div>
+          <div class="hero-sub">ဖိုင်ဆိုဒ် အကန့်အသတ်မရှိ • နာရီ / မိနစ် / စက္ကန့် အတိအကျ ပိုင်းထုတ်ပြီး Private Project ထဲ သိမ်းပေးပါမယ်</div>
+        </div>
+      </div>
+      <button class="hero-btn" onclick="openNewProjectSheet()">✂ ဗီဒီယို ထည့်မည် →</button>
+    </div>
+
+    <input id="searchIn" class="search-box" placeholder="🔍 Project နာမည် ရှာဖွေရန်..." oninput="renderHomeProjects()" />
+
+    <div class="sec-row">
+      <span>SAVED VIDEO PROJECTS</span>
+      <b id="projCountLbl">0 Projects</b>
+    </div>
+
+    <div id="projList" class="proj-list"></div>
+  </div>
+
+  <button class="fab" onclick="openNewProjectSheet()">+ New Project</button>
+</div>
+
+<!-- ================= SLIDE 2: PARTS LIST ================= -->
+<div id="slideParts" class="slide">
+  <div class="top-nav">
+    <button class="nav-back" onclick="goSlide('home')">‹ Projects</button>
+    <div class="nav-title">
+      <b id="partsTitle">Project</b>
+      <span id="partsMeta">0 Parts • Private</span>
+    </div>
+    <button class="nav-back" id="cancelSplitBtn" style="display:none;border-color:var(--danger);color:var(--danger)" onclick="cancelActiveSplit()">✕ Stop</button>
+  </div>
+
+  <div id="splitBanner" class="split-banner">
+    <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:800;">
+      <span id="splitBannerMsg" style="color:var(--cyan)">အပိုင်းခွဲနေသည်...</span>
+      <span id="splitBannerPct" style="color:var(--yellow)">0%</span>
+    </div>
+    <div class="mini-prog"><div class="mini-prog-fill" id="splitBannerFill" style="width:0%"></div></div>
+  </div>
+
+  <div id="partList" class="part-list"></div>
+</div>
+
+<!-- ================= SLIDE 3: MX PLAYER STYLE ================= -->
+<div id="slidePlayer" class="slide">
+  <div class="mx-stage" id="mxStage">
+    <video id="mxVideo" playsinline webkit-playsinline></video>
+    <div class="mx-gesture-hud" id="mxGestureHud"></div>
+    <button class="mx-unlock" id="mxUnlockBtn" onclick="togglePlayerLock()">🔓 Unlock</button>
+
+    <div class="mx-hud" id="mxHud">
+      <div class="mx-top">
+        <button class="mx-btn" onclick="closePlayer()">‹ Back</button>
+        <div class="mx-title" id="mxTitle">Part-1</div>
+        <button class="mx-btn" id="mxSaveTopBtn" style="color:var(--yellow);border-color:rgba(255,214,10,0.45)" onclick="saveCurrentPlayingPart()">⬇ Save</button>
+        <button class="mx-btn" onclick="togglePlayerRotate()">🔄</button>
+      </div>
+
+      <div class="mx-bottom">
+        <div class="mx-seek-row">
+          <span id="mxCur">00:00</span>
+          <input type="range" id="mxSeek" min="0" max="100" step="0.1" value="0" oninput="onMxSeek(this.value)" />
+          <span id="mxDur">00:00</span>
+        </div>
+        <div class="mx-controls">
+          <button class="mx-btn" onclick="togglePlayerLock()">🔒 Lock</button>
+          <div class="mx-center-btns">
+            <button class="mx-btn" onclick="playAdjacentPart(-1)">⏮ Prev</button>
+            <button class="mx-play" id="mxPlayBtn" onclick="toggleMxPlay()">⏸</button>
+            <button class="mx-btn" onclick="playAdjacentPart(1)">Next ⏭</button>
+          </div>
+          <button class="mx-btn" id="mxSpeedBtn" onclick="cycleMxSpeed()">1.0x</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= NEW PROJECT BOTTOM SHEET ================= -->
+<div id="newSheetBg" class="sheet-bg" onclick="if(event.target===this)closeNewProjectSheet()">
+  <div class="sheet">
+    <div class="sheet-head">
+      <b>✂ ဗီဒီယို အပိုင်းခွဲမည်</b>
+      <button class="nav-back" onclick="closeNewProjectSheet()">✕</button>
+    </div>
+
+    <button class="pick-box" onclick="pickVideoFromPhone()">
+      <div style="font-size:13.5px;font-weight:800;color:var(--cyan)" id="pickedName">📁 ဖုန်းထဲမှ ဗီဒီယို ရွေးရန် နှိပ်ပါ</div>
+      <div style="font-size:11px;color:var(--muted);margin-top:4px" id="pickedMeta">File Size အကန့်အသတ်မရှိ (2GB+ / 10 နာရီ ဗီဒီယိုများပါ မြန်မြန်ခွဲနိုင်သည်)</div>
+    </button>
+
+    <div style="font-size:12px;font-weight:800;color:var(--muted);margin-bottom:8px;">တစ်ပိုင်းလျှင် ကြာချိန် သတ်မှတ်ပါ (နာရီ : မိနစ် : စက္ကန့်)</div>
+    <div class="time-grid">
+      <div class="time-cell">
+        <label>နာရီ (HR)</label>
+        <input type="number" id="inHr" min="0" max="24" value="0" oninput="updateSplitEstimate()" />
+      </div>
+      <div class="time-cell">
+        <label>မိနစ် (MIN)</label>
+        <input type="number" id="inMin" min="0" max="59" value="5" oninput="updateSplitEstimate()" />
+      </div>
+      <div class="time-cell">
+        <label>စက္ကန့် (SEC)</label>
+        <input type="number" id="inSec" min="0" max="59" value="10" oninput="updateSplitEstimate()" />
+      </div>
+    </div>
+
+    <div class="preset-row">
+      <button class="preset-btn" onclick="setPreset(0,1,0)">1:00</button>
+      <button class="preset-btn" onclick="setPreset(0,3,0)">3:00</button>
+      <button class="preset-btn" onclick="setPreset(0,4,0)">4:00</button>
+      <button class="preset-btn" onclick="setPreset(0,5,10)">5:10</button>
+      <button class="preset-btn" onclick="setPreset(0,10,0)">10:00</button>
+      <button class="preset-btn" onclick="setPreset(1,0,0)">1:00:00</button>
+    </div>
+
+    <div class="est-box" id="estBox">
+      ✂ တစ်ပိုင်းလျှင် <b>05:10</b> စီ ခွဲထုတ်ပြီး Private Project အဖြစ် သိမ်းပေးပါမယ်။
+    </div>
+
+    <button class="hero-btn" style="margin-top:0" onclick="startSplitNow()">⚡ စတင် အပိုင်းခွဲမည်</button>
+  </div>
+</div>
+
+<script>
+const hasNative = () => typeof window.SplitterBridge !== 'undefined';
+let serverPort = hasNative() ? window.SplitterBridge.getServerPort() : 0;
+
+let projects = [];
+let activeSlide = 'home';
+let openProjectId = null;
+let pickedVideo = null; // {uri, name, sizeBytes, durationMs}
+
+// Player state
+const mxVideo = document.getElementById('mxVideo');
+let playerPartIdx = 0;
+let playerLocked = false;
+let playerLandscape = false;
+let playerSpeedIdx = 1;
+const SPEEDS = [0.75, 1.0, 1.25, 1.5, 2.0];
+let hudTimer = null;
+let curBrightness = 0.7;
+let curVolume = 0.7;
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  clearTimeout(t._tm);
+  t._tm = setTimeout(() => t.style.display = 'none', 2800);
+}
+
+function fmtMs(ms) {
+  if (!isFinite(ms) || ms < 0) ms = 0;
+  const totalSec = Math.floor(ms / 1000);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h > 0) return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+  return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+}
+
+function fmtSize(bytes) {
+  if (!bytes || bytes <= 0) return '0 MB';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+}
+
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+function mediaUrl(projId, fileName) {
+  if (!serverPort && hasNative()) serverPort = window.SplitterBridge.getServerPort();
+  return `http://127.0.0.1:${serverPort}/${encodeURIComponent(projId)}/${encodeURIComponent(fileName)}`;
+}
+
+/* ================= SLIDE NAVIGATION ================= */
+function goSlide(name) {
+  activeSlide = name;
+  const sHome = document.getElementById('slideHome');
+  const sParts = document.getElementById('slideParts');
+  const sPlayer = document.getElementById('slidePlayer');
+
+  sHome.className = 'slide' + (name === 'home' ? ' active' : ' left');
+  sParts.className = 'slide' + (name === 'parts' ? ' active' : (name === 'player' ? ' left' : ''));
+  sPlayer.className = 'slide' + (name === 'player' ? ' active' : '');
+}
+
+/* ================= LOAD & RENDER PROJECTS (SLIDE 1) ================= */
+function loadProjectsFromNative() {
+  if (!hasNative()) return;
+  try {
+    projects = JSON.parse(window.SplitterBridge.listProjects() || '[]');
+  } catch (_) { projects = []; }
+  renderHomeProjects();
+  if (openProjectId) renderPartsSlide();
+}
+
+function renderHomeProjects() {
+  const q = (document.getElementById('searchIn').value || '').toLowerCase();
+  const filtered = projects.filter(p => (p.name || '').toLowerCase().includes(q));
+  document.getElementById('projCountLbl').textContent = `${filtered.length} Project${filtered.length === 1 ? '' : 's'}`;
+  const list = document.getElementById('projList');
+
+  if (!filtered.length) {
+    list.innerHTML = `<div style="text-align:center;color:var(--muted);padding:38px 16px;font-size:13px;">
+      Project မရှိသေးပါ။ <b>✂ ဗီဒီယို ထည့်မည်</b> ကိုနှိပ်ပြီး အပိုင်းခွဲလိုက်ပါ။
+    </div>`;
+    return;
+  }
+
+  list.innerHTML = filtered.map(p => {
+    const isSplitting = p.status === 'splitting';
+    const partCount = (p.parts || []).length;
+    const thumbHtml = p.hasThumb
+      ? `<img src="${mediaUrl(p.id, 'thumb.jpg')}" alt="" />`
+      : `<span style="font-size:24px">🎬</span>`;
+    return `
+      <div class="proj-card" onclick="openProject('${esc(p.id)}')">
+        <div class="proj-thumb">
+          ${thumbHtml}
+          <div class="thumb-dur">${fmtMs(p.totalDurMs || 0)}</div>
+        </div>
+        <div class="proj-info">
+          <div class="proj-title-row">
+            <div class="proj-name">${esc(p.name)}</div>
+            <button class="proj-del" onclick="event.stopPropagation();deleteProject('${esc(p.id)}')">🗑</button>
+          </div>
+          <div class="proj-priv">🔒 Private Project ${isSplitting ? '• ⏳ ခွဲနေသည် ' + (p.progress || 0) + '%' : ''}</div>
+          <div class="proj-tags">
+            <span class="tag">✂ ${fmtMs((p.splitSec || 0) * 1000)} / part</span>
+            <span class="tag gold">📦 ${partCount}${isSplitting && p.expectedParts ? '/' + p.expectedParts : ''} Parts</span>
+          </div>
+          <div class="proj-meta">
+            <span>${fmtSize(p.sizeBytes)} • Lossless</span>
+            <span class="open-chip">OPEN PARTS ›</span>
+          </div>
+          ${isSplitting ? `<div class="mini-prog"><div class="mini-prog-fill" style="width:${p.progress || 0}%"></div></div>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function openProject(id) {
+  openProjectId = id;
+  renderPartsSlide();
+  goSlide('parts');
+}
+
+function deleteProject(id) {
+  if (hasNative()) window.SplitterBridge.deleteProject(id);
+  projects = projects.filter(p => p.id !== id);
+  if (openProjectId === id) openProjectId = null;
+  renderHomeProjects();
+  toast('Project ဖျက်ပြီးပါပြီ');
+}
+
+/* ================= PARTS LIST (SLIDE 2) ================= */
+function renderPartsSlide() {
+  const proj = projects.find(p => p.id === openProjectId);
+  if (!proj) return;
+
+  const parts = proj.parts || [];
+  const isSplitting = proj.status === 'splitting';
+  document.getElementById('partsTitle').textContent = proj.name || 'Project';
+  document.getElementById('partsMeta').textContent =
+    `${parts.length} Parts • ${fmtMs((proj.splitSec || 0) * 1000)} / part • Private`;
+
+  document.getElementById('cancelSplitBtn').style.display = isSplitting ? 'inline-block' : 'none';
+  const banner = document.getElementById('splitBanner');
+  if (isSplitting) {
+    banner.style.display = 'block';
+    document.getElementById('splitBannerPct').textContent = (proj.progress || 0) + '%';
+    document.getElementById('splitBannerFill').style.width = (proj.progress || 0) + '%';
+  } else {
+    banner.style.display = 'none';
+  }
+
+  const list = document.getElementById('partList');
+  if (!parts.length) {
+    list.innerHTML = `<div style="text-align:center;color:var(--muted);padding:46px 16px;font-size:13px;">
+      ${isSplitting ? '⏳ Part-1 ကို အမြန်ခွဲထုတ်နေပါသည်...' : 'Part မရှိသေးပါ'}
+    </div>`;
+    return;
+  }
+
+  list.innerHTML = parts.map((pt, idx) => `
+    <div class="part-card" onclick="openPlayer(${idx})">
+      <div class="part-badge">
+        <span>▶</span>
+        <small>${esc(pt.title)}</small>
+      </div>
+      <div class="part-info">
+        <div class="part-name">${esc(pt.title)}</div>
+        <div class="part-sub">${fmtMs(pt.startMs)} → ${fmtMs(pt.endMs)} • ${fmtMs(pt.durationMs)} • ${fmtSize(pt.sizeBytes)}</div>
+      </div>
+      <button class="save-btn ${pt.saved ? 'saved' : ''}" onclick="event.stopPropagation();savePart('${esc(proj.id)}','${esc(pt.fileName)}',this)">
+        ${pt.saved ? '✓ Saved' : '⬇ Save'}
+      </button>
+    </div>
+  `).join('');
+}
+
+function savePart(projectId, fileName, btn) {
+  if (!hasNative()) return;
+  if (btn) { btn.textContent = '⏳...'; btn.disabled = true; }
+  window.SplitterBridge.savePartToGallery(projectId, fileName);
+}
+
+window.onPartSaved = function(jsonStr) {
+  const res = JSON.parse(jsonStr);
+  if (res.ok) {
+    const proj = projects.find(p => p.id === res.projectId);
+    if (proj && proj.parts) {
+      const pt = proj.parts.find(x => x.fileName === res.fileName);
+      if (pt) pt.saved = true;
+    }
+    toast('✅ Gallery ထဲ သိမ်းပြီး: ' + res.message);
+  } else {
+    toast('Error: ' + (res.message || 'Save မရပါ'));
+  }
+  renderPartsSlide();
+  updateMxSaveBtn();
+};
+
+function cancelActiveSplit() {
+  if (hasNative()) window.SplitterBridge.cancelSplit();
+}
+
+/* ================= NEW PROJECT & SPLIT FLOW ================= */
+function openNewProjectSheet() {
+  document.getElementById('newSheetBg').classList.add('open');
+  updateSplitEstimate();
+}
+
+function closeNewProjectSheet() {
+  document.getElementById('newSheetBg').classList.remove('open');
+}
+
+function pickVideoFromPhone() {
+  if (hasNative()) window.SplitterBridge.pickVideo();
+  else toast('APK Install တင်ပြီးမှ ဗီဒီယိုရွေးနိုင်ပါမယ်');
+}
+
+window.onNativeVideoPicked = function(jsonStr) {
+  pickedVideo = JSON.parse(jsonStr);
+  document.getElementById('pickedName').textContent = '🎬 ' + pickedVideo.name;
+  document.getElementById('pickedMeta').textContent =
+    `${fmtMs(pickedVideo.durationMs)} • ${fmtSize(pickedVideo.sizeBytes)} • အသင့်ခွဲနိုင်ပါပြီ`;
+  updateSplitEstimate();
+};
+
+function setPreset(h, m, s) {
+  document.getElementById('inHr').value = h;
+  document.getElementById('inMin').value = m;
+  document.getElementById('inSec').value = s;
+  updateSplitEstimate();
+}
+
+function getSplitSeconds() {
+  const h = Math.max(0, parseInt(document.getElementById('inHr').value || '0', 10) || 0);
+  const m = Math.max(0, parseInt(document.getElementById('inMin').value || '0', 10) || 0);
+  const s = Math.max(0, parseInt(document.getElementById('inSec').value || '0', 10) || 0);
+  return h * 3600 + m * 60 + s;
+}
+
+function updateSplitEstimate() {
+  const sec = getSplitSeconds();
+  const box = document.getElementById('estBox');
+  if (sec < 2) {
+    box.innerHTML = '⚠ အနည်းဆုံး <b>2 စက္ကန့်</b> နှင့်အထက် သတ်မှတ်ပေးပါ';
+    return;
+  }
+  if (pickedVideo && pickedVideo.durationMs > 0) {
+    const est = Math.max(1, Math.ceil((pickedVideo.durationMs / 1000) / sec));
+    box.innerHTML = `✂ တစ်ပိုင်းလျှင် <b>${fmtMs(sec * 1000)}</b> စီဖြင့် ခန့်မှန်း <b>${est} Parts</b> (Part-1 မှ Part-${est}) ထွက်လာပါမယ်။`;
+  } else {
+    box.innerHTML = `✂ တစ်ပိုင်းလျှင် <b>${fmtMs(sec * 1000)}</b> စီ ခွဲထုတ်ပြီး Private Project အဖြစ် သိမ်းပေးပါမယ်။`;
+  }
+}
+
+function startSplitNow() {
+  if (!pickedVideo || !pickedVideo.uri) {
+    toast('ဖုန်းထဲမှ ဗီဒီယို အရင်ရွေးပေးပါ');
+    pickVideoFromPhone();
+    return;
+  }
+  const splitSec = getSplitSeconds();
+  if (splitSec < 2) return toast('အနည်းဆုံး 2 စက္ကန့် ထည့်ပေးပါ');
+
+  closeNewProjectSheet();
+  if (hasNative()) {
+    window.SplitterBridge.startSplit(pickedVideo.uri, pickedVideo.name, pickedVideo.sizeBytes || 0, splitSec);
+    toast('⚡ Fast Lossless Split စတင်နေပါပြီ...');
+  }
+}
+
+window.onSplitEvent = function(jsonStr) {
+  const ev = JSON.parse(jsonStr);
+  if (ev.project) {
+    const idx = projects.findIndex(p => p.id === ev.project.id);
+    if (idx >= 0) projects[idx] = ev.project;
+    else projects.unshift(ev.project);
+  } else if (ev.projectId) {
+    const p = projects.find(x => x.id === ev.projectId);
+    if (p) p.progress = ev.pct;
+  }
+
+  if (ev.type === 'progress' && openProjectId === ev.projectId) {
+    document.getElementById('splitBanner').style.display = 'block';
+    document.getElementById('splitBannerMsg').textContent = ev.message || 'အပိုင်းခွဲနေသည်...';
+    document.getElementById('splitBannerPct').textContent = (ev.pct || 0) + '%';
+    document.getElementById('splitBannerFill').style.width = (ev.pct || 0) + '%';
+  }
+
+  if (ev.type === 'project_created' || ev.type === 'part_done' || ev.type === 'done') {
+    renderHomeProjects();
+    if (openProjectId === ev.projectId) renderPartsSlide();
+    if (ev.type === 'done') toast('✅ ' + ev.message);
+  }
+
+  if (ev.type === 'cancelled') {
+    projects = projects.filter(p => p.id !== ev.projectId);
+    if (openProjectId === ev.projectId) goSlide('home');
+    renderHomeProjects();
+    toast(ev.message);
+  }
+
+  if (ev.type === 'error') {
+    toast('Error: ' + ev.message);
+    loadProjectsFromNative();
+  }
+};
+
+/* ================= MX PLAYER STYLE VIEWER (SLIDE 3) ================= */
+function openPlayer(partIdx) {
+  const proj = projects.find(p => p.id === openProjectId);
+  if (!proj || !proj.parts || !proj.parts[partIdx]) return;
+  playerPartIdx = partIdx;
+  playerLocked = false;
+  playerLandscape = false;
+  document.getElementById('mxUnlockBtn').style.display = 'none';
+
+  if (hasNative()) {
+    curVolume = window.SplitterBridge.getVolume();
+    window.SplitterBridge.setPlayerMode(true, false);
+  }
+
+  loadPartIntoPlayer();
+  goSlide('player');
+  showMxHud();
+}
+
+function loadPartIntoPlayer() {
+  const proj = projects.find(p => p.id === openProjectId);
+  if (!proj || !proj.parts || !proj.parts[playerPartIdx]) return;
+  const pt = proj.parts[playerPartIdx];
+
+  document.getElementById('mxTitle').textContent = `${pt.title} / ${proj.parts.length} • ${proj.name}`;
+  updateMxSaveBtn();
+
+  mxVideo.src = mediaUrl(proj.id, pt.fileName);
+  mxVideo.playbackRate = SPEEDS[playerSpeedIdx];
+  mxVideo.play().catch(() => {});
+  document.getElementById('mxPlayBtn').textContent = '⏸';
+}
+
+function updateMxSaveBtn() {
+  const proj = projects.find(p => p.id === openProjectId);
+  const pt = proj?.parts?.[playerPartIdx];
+  const btn = document.getElementById('mxSaveTopBtn');
+  if (!pt) return;
+  btn.textContent = pt.saved ? '✓ Saved' : '⬇ Save';
+  btn.style.color = pt.saved ? '#32D74B' : '#FFD60A';
+}
+
+function saveCurrentPlayingPart() {
+  const proj = projects.find(p => p.id === openProjectId);
+  const pt = proj?.parts?.[playerPartIdx];
+  if (!proj || !pt) return;
+  savePart(proj.id, pt.fileName, null);
+}
+
+function closePlayer() {
+  mxVideo.pause();
+  mxVideo.removeAttribute('src');
+  mxVideo.load();
+  if (hasNative()) window.SplitterBridge.setPlayerMode(false, false);
+  goSlide('parts');
+}
+
+function togglePlayerRotate() {
+  playerLandscape = !playerLandscape;
+  if (hasNative()) window.SplitterBridge.setPlayerMode(true, playerLandscape);
+  showMxHud();
+}
+
+function togglePlayerLock() {
+  playerLocked = !playerLocked;
+  if (playerLocked) {
+    document.getElementById('mxHud').classList.add('hidden');
+    document.getElementById('mxUnlockBtn').style.display = 'block';
+  } else {
+    document.getElementById('mxUnlockBtn').style.display = 'none';
+    showMxHud();
+  }
+}
+
+function toggleMxPlay() {
+  if (mxVideo.paused) {
+    mxVideo.play().catch(() => {});
+    document.getElementById('mxPlayBtn').textContent = '⏸';
+  } else {
+    mxVideo.pause();
+    document.getElementById('mxPlayBtn').textContent = '▶';
+  }
+  showMxHud();
+}
+
+function playAdjacentPart(delta) {
+  const proj = projects.find(p => p.id === openProjectId);
+  if (!proj || !proj.parts) return;
+  const next = playerPartIdx + delta;
+  if (next < 0 || next >= proj.parts.length) return toast(delta < 0 ? 'ပထမဆုံး Part ဖြစ်ပါသည်' : 'နောက်ဆုံး Part ဖြစ်ပါသည်');
+  playerPartIdx = next;
+  loadPartIntoPlayer();
+  showMxHud();
+}
+
+function cycleMxSpeed() {
+  playerSpeedIdx = (playerSpeedIdx + 1) % SPEEDS.length;
+  const sp = SPEEDS[playerSpeedIdx];
+  mxVideo.playbackRate = sp;
+  document.getElementById('mxSpeedBtn').textContent = sp + 'x';
+  showGestureHud(`⚡ Speed ${sp}x`);
+  showMxHud();
+}
+
+function onMxSeek(val) {
+  mxVideo.currentTime = parseFloat(val) || 0;
+  showMxHud();
+}
+
+mxVideo.addEventListener('timeupdate', () => {
+  const cur = mxVideo.currentTime || 0;
+  const dur = mxVideo.duration || 0;
+  document.getElementById('mxCur').textContent = fmtMs(cur * 1000);
+  document.getElementById('mxDur').textContent = fmtMs(dur * 1000);
+  const s = document.getElementById('mxSeek');
+  s.max = Math.max(1, dur);
+  s.value = cur;
+});
+
+mxVideo.addEventListener('ended', () => {
+  document.getElementById('mxPlayBtn').textContent = '▶';
+  showMxHud();
+});
+
+function showMxHud() {
+  if (playerLocked) return;
+  const hud = document.getElementById('mxHud');
+  hud.classList.remove('hidden');
+  clearTimeout(hudTimer);
+  hudTimer = setTimeout(() => {
+    if (!mxVideo.paused && activeSlide === 'player') hud.classList.add('hidden');
+  }, 3200);
+}
+
+let gestureHudTm = null;
+function showGestureHud(txt) {
+  const el = document.getElementById('mxGestureHud');
+  el.textContent = txt;
+  el.style.display = 'block';
+  clearTimeout(gestureHudTm);
+  gestureHudTm = setTimeout(() => el.style.display = 'none', 900);
+}
+
+// MX Gestures: Left swipe = Brightness, Right swipe = Volume, Horizontal = Seek, Double tap = +-10s
+const mxStage = document.getElementById('mxStage');
+let gTouch = null;
+let lastTapMs = 0;
+
+mxStage.addEventListener('pointerdown', e => {
+  if (e.target.closest('.mx-top') || e.target.closest('.mx-bottom') || e.target.closest('.mx-unlock')) return;
+  if (playerLocked) return;
+  gTouch = {
+    x0: e.clientX, y0: e.clientY, mode: null,
+    initBri: curBrightness, initVol: curVolume, initTime: mxVideo.currentTime || 0, moved: false
+  };
+});
+
+mxStage.addEventListener('pointermove', e => {
+  if (!gTouch || playerLocked) return;
+  const dx = e.clientX - gTouch.x0;
+  const dy = e.clientY - gTouch.y0;
+  if (!gTouch.mode) {
+    if (Math.hypot(dx, dy) < 14) return;
+    gTouch.moved = true;
+    if (Math.abs(dx) > Math.abs(dy)) gTouch.mode = 'seek';
+    else gTouch.mode = gTouch.x0 < window.innerWidth / 2 ? 'bri' : 'vol';
+  }
+  if (gTouch.mode === 'bri') {
+    curBrightness = Math.max(0.05, Math.min(1.0, gTouch.initBri - dy / 260));
+    if (hasNative()) window.SplitterBridge.setBrightness(curBrightness);
+    showGestureHud(`☀ Brightness ${Math.round(curBrightness * 100)}%`);
+  } else if (gTouch.mode === 'vol') {
+    curVolume = Math.max(0.0, Math.min(1.0, gTouch.initVol - dy / 260));
+    if (hasNative()) window.SplitterBridge.setVolume(curVolume);
+    showGestureHud(`🔊 Volume ${Math.round(curVolume * 100)}%`);
+  } else if (gTouch.mode === 'seek') {
+    const delta = Math.round(dx / 6);
+    const dur = mxVideo.duration || 0;
+    const nt = Math.max(0, Math.min(dur, gTouch.initTime + delta));
+    mxVideo.currentTime = nt;
+    showGestureHud(`${delta >= 0 ? '+' : ''}${delta}s (${fmtMs(nt * 1000)})`);
+  }
+});
+
+mxStage.addEventListener('pointerup', e => {
+  if (!gTouch) return;
+  const moved = gTouch.moved;
+  const x0 = gTouch.x0;
+  gTouch = null;
+  if (moved) return;
+
+  const now = Date.now();
+  if (now - lastTapMs < 280) {
+    lastTapMs = 0;
+    const delta = x0 < window.innerWidth / 2 ? -10 : 10;
+    mxVideo.currentTime = Math.max(0, Math.min(mxVideo.duration || 0, (mxVideo.currentTime || 0) + delta));
+    showGestureHud(delta < 0 ? '⏪ -10s' : '⏩ +10s');
+  } else {
+    lastTapMs = now;
+    const hud = document.getElementById('mxHud');
+    if (hud.classList.contains('hidden')) showMxHud();
+    else hud.classList.add('hidden');
+  }
+});
+
+/* ================= ANDROID BACK BUTTON ================= */
+window.onAndroidBack = function() {
+  if (document.getElementById('newSheetBg').classList.contains('open')) {
+    closeNewProjectSheet();
+    return;
+  }
+  if (activeSlide === 'player') {
+    closePlayer();
+    return;
+  }
+  if (activeSlide === 'parts') {
+    goSlide('home');
+    return;
+  }
+  if (hasNative()) window.SplitterBridge.minimizeApp();
+};
+
+loadProjectsFromNative();
+</script>
+</body>
+</html>
