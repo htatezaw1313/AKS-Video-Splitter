@@ -13,6 +13,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -29,6 +31,7 @@ class SplitForegroundService : Service() {
         const val EXTRA_SIZE = "video_size"
         const val EXTRA_SPLIT_SEC = "split_sec"
         const val EXTRA_PROJECT_ID = "project_id"
+        private const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
         @Volatile var isRunning = false
         var listener: ((JSONObject) -> Unit)? = null
@@ -60,43 +63,68 @@ class SplitForegroundService : Service() {
 
                 cancelled.set(false)
                 isRunning = true
-                startForegroundCompat(0, "AKS Fast Splitter စတင်နေသည်...")
+                val isHttp = uriStr.startsWith("http://", true) || uriStr.startsWith("https://", true)
+                startForegroundCompat(0, if (isHttp) "URL Stream ချိတ်ဆက်နေသည်..." else "AKS Fast Splitter စတင်နေသည်...")
                 acquireWakeLock()
 
                 Thread {
-                    runFastSplit(Uri.parse(uriStr), name, sizeBytes, splitSec, projectId)
+                    runFastSplit(uriStr, name, sizeBytes, splitSec, projectId, isHttp)
                 }.start()
             }
         }
         return START_NOT_STICKY
     }
 
-    private fun runFastSplit(videoUri: Uri, videoName: String, sizeBytes: Long, splitSec: Long, projectId: String) {
+    private fun resolveFinalUrl(urlStr: String): String {
+        return try {
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "HEAD"
+                instanceFollowRedirects = true
+                connectTimeout = 15000
+                readTimeout = 15000
+                setRequestProperty("User-Agent", UA)
+            }
+            conn.responseCode
+            val resolved = conn.url.toString()
+            conn.disconnect()
+            resolved
+        } catch (_: Exception) {
+            urlStr
+        }
+    }
+
+    private fun runFastSplit(
+        uriStr: String,
+        videoName: String,
+        sizeBytes: Long,
+        splitSec: Long,
+        projectId: String,
+        isHttp: Boolean
+    ) {
         val projDir = ProjectStore.getProjectDir(applicationContext, projectId)
-        val pfd = try {
-            contentResolver.openFileDescriptor(videoUri, "r")
-        } catch (e: Exception) {
-            emitEvent("error", projectId, 0, "ဗီဒီယိုဖိုင် ဖွင့်၍မရပါ: ${e.localizedMessage}", null)
-            finishService()
-            return
-        }
-
-        if (pfd == null) {
-            emitEvent("error", projectId, 0, "ဗီဒီယိုဖိုင် ဖွင့်၍မရပါ", null)
-            finishService()
-            return
-        }
-
+        var pfd: ParcelFileDescriptor? = null
         val extractor = MediaExtractor()
         var muxer: MediaMuxer? = null
+        val httpHeaders = hashMapOf("User-Agent" to UA)
 
         try {
-            // 1. Grab metadata & thumbnail directly from FD (zero full-file copy!)
+            val resolvedUrl = if (isHttp) resolveFinalUrl(uriStr) else uriStr
+
+            if (!isHttp) {
+                pfd = contentResolver.openFileDescriptor(Uri.parse(uriStr), "r")
+                    ?: throw IllegalStateException("ဗီဒီယိုဖိုင် ဖွင့်၍မရပါ")
+            }
+
+            // 1. Grab metadata & thumbnail directly (zero full-file download!)
             var totalDurMs = 0L
             var rotationDeg = 0
             val mmr = MediaMetadataRetriever()
             try {
-                mmr.setDataSource(pfd.fileDescriptor)
+                if (isHttp) {
+                    mmr.setDataSource(resolvedUrl, httpHeaders)
+                } else {
+                    mmr.setDataSource(pfd!!.fileDescriptor)
+                }
                 totalDurMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                 rotationDeg = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
                 val bmp = mmr.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
@@ -114,7 +142,11 @@ class SplitForegroundService : Service() {
                 try { mmr.release() } catch (_: Exception) {}
             }
 
-            extractor.setDataSource(pfd.fileDescriptor)
+            if (isHttp) {
+                extractor.setDataSource(resolvedUrl, httpHeaders)
+            } else {
+                extractor.setDataSource(pfd!!.fileDescriptor)
+            }
 
             var srcVideoTrack = -1
             var srcAudioTrack = -1
@@ -144,7 +176,10 @@ class SplitForegroundService : Service() {
             }
 
             if (srcVideoTrack < 0 || videoFormat == null) {
-                throw IllegalStateException("ဗီဒီယို Track မတွေ့ပါ (MP4/MOV/MKV ဖိုင်ရွေးပေးပါ)")
+                throw IllegalStateException(
+                    if (isHttp) "Direct MP4/MKV ဗီဒီယို Link မဟုတ်ပါ (File-to-Link Bot မှ Direct Link ထည့်ပါ)"
+                    else "ဗီဒီယို Track မတွေ့ပါ (MP4/MOV/MKV ဖိုင်ရွေးပေးပါ)"
+                )
             }
 
             extractor.selectTrack(srcVideoTrack)
@@ -163,18 +198,25 @@ class SplitForegroundService : Service() {
                 put("splitSec", splitSec)
                 put("expectedParts", expectedParts)
                 put("hasThumb", File(projDir, "thumb.jpg").exists())
+                put("sourceType", if (isHttp) "url" else "file")
                 put("status", "splitting")
                 put("progress", 0)
                 put("createdAt", System.currentTimeMillis())
                 put("parts", partsArr)
             }
             ProjectStore.saveProjectJson(applicationContext, projJson)
-            emitEvent("project_created", projectId, 0, "အပိုင်းခွဲနေသည် (Part-1)...", projJson)
+            emitEvent(
+                "project_created",
+                projectId,
+                0,
+                if (isHttp) "URL Stream မှ Part-1 ခွဲနေသည်..." else "အပိုင်းခွဲနေသည် (Part-1)...",
+                projJson
+            )
 
             val buffer = ByteBuffer.allocateDirect(maxBufSize.coerceAtMost(8 * 1024 * 1024))
             val info = MediaCodec.BufferInfo()
             val targetDurUs = splitSec * 1_000_000L
-            val splitToleranceUs = 250_000L // 0.25s keyframe snap window
+            val splitToleranceUs = 250_000L
 
             var partIndex = 1
             var currentOutFile = File(projDir, "Part-$partIndex.mp4")
@@ -255,7 +297,6 @@ class SplitForegroundService : Service() {
                     segStartUs = sampleTimeUs
                 }
 
-                // Cut cleanly on Keyframe once segment reaches requested duration
                 if (isKeyFrame && wroteVideoFrame && (sampleTimeUs - segStartUs) >= (targetDurUs - splitToleranceUs)) {
                     finalizeCurrentPart(sampleTimeUs)
                     partIndex++
@@ -288,8 +329,9 @@ class SplitForegroundService : Service() {
                     val curMs = sampleTimeUs / 1000L
                     val pct = ((curMs * 99) / totalDurMs).toInt().coerceIn(0, 99)
                     projJson.put("progress", pct)
-                    updateNotif(pct, "$videoName ($pct%)", "Part-$partIndex ခွဲနေသည်... ($pct%)")
-                    emitEvent("progress", projectId, pct, "Part-$partIndex ခွဲနေသည်...", null)
+                    val prefix = if (isHttp) "🌐 Stream " else ""
+                    updateNotif(pct, "$videoName ($pct%)", "${prefix}Part-$partIndex ခွဲနေသည်... ($pct%)")
+                    emitEvent("progress", projectId, pct, "${prefix}Part-$partIndex ခွဲနေသည်...", null)
                 }
 
                 extractor.advance()
@@ -310,11 +352,17 @@ class SplitForegroundService : Service() {
             }
         } catch (e: Exception) {
             try { muxer?.release() } catch (_: Exception) {}
-            val msg = e.localizedMessage ?: "အပိုင်းခွဲရာတွင် Error ဖြစ်သွားပါသည်"
+            if (ProjectStore.loadProjectJson(applicationContext, projectId)?.optJSONArray("parts")?.length() == 0) {
+                ProjectStore.deleteProject(applicationContext, projectId)
+            }
+            val raw = e.localizedMessage ?: "အပိုင်းခွဲရာတွင် Error ဖြစ်သွားပါသည်"
+            val msg = if (isHttp && (raw.contains("instantiate", true) || raw.contains("Failed", true))) {
+                "URL Stream ဖတ်၍မရပါ — Direct MP4 Link ဟုတ်/မဟုတ် (သို့) VPN စစ်ပေးပါ"
+            } else raw
             emitEvent("error", projectId, 0, msg, null)
         } finally {
             try { extractor.release() } catch (_: Exception) {}
-            try { pfd.close() } catch (_: Exception) {}
+            try { pfd?.close() } catch (_: Exception) {}
             finishService()
         }
     }

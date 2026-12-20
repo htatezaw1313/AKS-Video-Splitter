@@ -26,6 +26,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLDecoder
 
 class MainActivity : AppCompatActivity() {
 
@@ -33,6 +36,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rootLayout: FrameLayout
     private lateinit var fileServer: LocalFileServer
     private var isImmersive = false
+
+    companion object {
+        private const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+    }
 
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -140,6 +147,98 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun inspectDirectUrl(rawUrl: String): JSONObject {
+        val res = JSONObject()
+        val urlStr = rawUrl.trim()
+        if (!urlStr.startsWith("http://", true) && !urlStr.startsWith("https://", true)) {
+            return res.put("ok", false).put("error", "http:// သို့မဟုတ် https:// ဖြင့်စသော Direct Link ထည့်ပါ")
+        }
+        val lower = urlStr.lowercase()
+        if (lower.contains("t.me/") || lower.contains("telegram.me/")) {
+            return res.put("ok", false).put(
+                "error",
+                "t.me လင့်ခ် တိုက်ရိုက်မရပါ — Telegram File-to-Link Bot မှ ထုတ်ပေးသော Direct Link ထည့်ပေးပါ"
+            )
+        }
+
+        return try {
+            var conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "HEAD"
+                instanceFollowRedirects = true
+                connectTimeout = 15000
+                readTimeout = 15000
+                setRequestProperty("User-Agent", UA)
+            }
+            var code = conn.responseCode
+            var contentType = conn.contentType ?: ""
+            var contentLength = conn.contentLengthLong
+            var disposition = conn.getHeaderField("Content-Disposition") ?: ""
+            var finalUrl = conn.url.toString()
+            conn.disconnect()
+
+            if (code >= 400 || contentLength <= 0L) {
+                conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = true
+                    connectTimeout = 15000
+                    readTimeout = 15000
+                    setRequestProperty("User-Agent", UA)
+                    setRequestProperty("Range", "bytes=0-0")
+                }
+                code = conn.responseCode
+                contentType = conn.contentType ?: contentType
+                val cr = conn.getHeaderField("Content-Range") ?: ""
+                if (cr.contains("/")) {
+                    contentLength = cr.substringAfter("/").trim().toLongOrNull() ?: contentLength
+                } else if (conn.contentLengthLong > 0) {
+                    contentLength = conn.contentLengthLong
+                }
+                if (disposition.isEmpty()) disposition = conn.getHeaderField("Content-Disposition") ?: ""
+                finalUrl = conn.url.toString()
+                conn.disconnect()
+            }
+
+            if (code !in 200..399) {
+                return res.put("ok", false).put("error", "Server error: HTTP $code")
+            }
+            if (contentType.contains("text/html", ignoreCase = true)) {
+                return res.put("ok", false).put("error", "Direct ဗီဒီယိုဖိုင် Link မဟုတ်ဘဲ Web Page ဖြစ်နေပါသည်")
+            }
+
+            val name = guessUrlFileName(finalUrl, disposition)
+            var durMs = 0L
+            val mmr = MediaMetadataRetriever()
+            try {
+                mmr.setDataSource(finalUrl, hashMapOf("User-Agent" to UA))
+                durMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            } catch (_: Exception) {
+            } finally {
+                try { mmr.release() } catch (_: Exception) {}
+            }
+
+            res.put("ok", true)
+            res.put("uri", finalUrl)
+            res.put("name", name)
+            res.put("sizeBytes", contentLength.coerceAtLeast(0L))
+            res.put("durationMs", durMs)
+        } catch (e: Exception) {
+            res.put("ok", false).put("error", e.localizedMessage ?: "Link စစ်ဆေး၍မရပါ (VPN စစ်ကြည့်ပါ)")
+        }
+    }
+
+    private fun guessUrlFileName(urlStr: String, disposition: String): String {
+        val cdMatch = Regex("""filename="?([^";]+)"?""").find(disposition)
+        if (cdMatch != null) {
+            return cdMatch.groupValues[1].replace(Regex("""[^a-zA-Z0-9._\-() ]"""), "_").take(80)
+        }
+        val path = urlStr.substringBefore("?").substringAfterLast("/")
+        if (path.isNotBlank() && path.contains(".")) {
+            val decoded = try { URLDecoder.decode(path, "UTF-8") } catch (_: Exception) { path }
+            return decoded.replace(Regex("""[^a-zA-Z0-9._\-() ]"""), "_").take(80)
+        }
+        return "Stream_Video_${System.currentTimeMillis() % 100000}.mp4"
+    }
+
     private fun applyFullscreen(enable: Boolean, landscape: Boolean) {
         isImmersive = enable
         val ctrl = WindowCompat.getInsetsController(window, window.decorView)
@@ -178,6 +277,14 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun pickVideo() {
             runOnUiThread { pickVideoLauncher.launch(arrayOf("video/*")) }
+        }
+
+        @JavascriptInterface
+        fun inspectVideoUrl(url: String) {
+            Thread {
+                val info = inspectDirectUrl(url)
+                evalJs("window.onNativeUrlInspected && window.onNativeUrlInspected(${JSONObject.quote(info.toString())});")
+            }.start()
         }
 
         @JavascriptInterface

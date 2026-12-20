@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
-<title>AKS Video Splitter</title>
+<title>AKS Video Splitter v1.1</title>
 <style>
   :root {
     --bg: #070A12;
@@ -62,7 +62,6 @@
     border-radius: 16px; padding: 14px; margin-bottom: 12px;
     box-shadow: 0 8px 26px rgba(0,0,0,0.42);
   }
-  .hero-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .hero-title { font-size: 14px; font-weight: 800; color: #fff; }
   .hero-sub { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
   .hero-btn {
@@ -76,7 +75,7 @@
   .search-box {
     width: 100%; background: rgba(17,24,42,0.85); border: 1px solid var(--glass-border);
     color: var(--text); border-radius: 12px; padding: 10px 13px; font-size: 13px; outline: none;
-    margin-bottom: 12px;
+    margin-bottom: 12px; user-select: text;
   }
 
   .sec-row {
@@ -85,7 +84,7 @@
   }
   .sec-row b { color: var(--yellow); }
 
-  /* COMPACT PROJECT CARD (Horizontal Glass Style) */
+  /* COMPACT PROJECT CARD */
   .proj-list { display: flex; flex-direction: column; gap: 10px; }
   .proj-card {
     position: relative; display: flex; align-items: center; gap: 11px;
@@ -128,9 +127,7 @@
     display: flex; align-items: center; justify-content: space-between; gap: 6px;
     font-size: 10.5px; color: var(--muted); margin-top: 6px;
   }
-  .open-chip {
-    font-size: 10px; font-weight: 800; color: var(--cyan); white-space: nowrap;
-  }
+  .open-chip { font-size: 10px; font-weight: 800; color: var(--cyan); white-space: nowrap; }
   .mini-prog {
     width: 100%; height: 4px; background: rgba(255,255,255,0.1); border-radius: 99px;
     overflow: hidden; margin-top: 6px;
@@ -240,44 +237,81 @@
 
   /* NEW PROJECT SHEET */
   .sheet-bg {
-    position: fixed; inset: 0; background: rgba(4,6,12,0.75); z-index: 40;
+    position: fixed; inset: 0; background: rgba(4,6,12,0.78); z-index: 40;
     display: none; align-items: flex-end; justify-content: center;
   }
   .sheet-bg.open { display: flex; }
   .sheet {
-    width: 100%; max-width: 560px; background: #101626;
+    width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; background: #101626;
     border-top: 1px solid rgba(0,212,255,0.35); border-radius: 20px 20px 0 0;
     padding: 16px 16px 26px; box-shadow: 0 -10px 30px rgba(0,0,0,0.75);
   }
-  .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
   .sheet-head b { font-size: 16px; }
-  .pick-box {
-    width: 100%; padding: 14px; border-radius: 14px; text-align: left;
-    background: rgba(255,255,255,0.04); border: 1.5px dashed rgba(0,212,255,0.45);
-    color: #fff; cursor: pointer; margin-bottom: 14px;
+
+  /* SOURCE MODE TABS (File vs Direct URL) */
+  .mode-tabs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 7px;
+    background: #0A0F1D; border: 1px solid var(--glass-border);
+    border-radius: 12px; padding: 4px; margin-bottom: 12px;
   }
+  .mode-tab {
+    border: none; border-radius: 9px; padding: 9px 6px; font-size: 12px; font-weight: 800;
+    background: transparent; color: var(--muted); cursor: pointer;
+  }
+  .mode-tab.active {
+    background: linear-gradient(135deg, rgba(0,212,255,0.22), rgba(123,97,255,0.26));
+    color: #fff; border: 1px solid rgba(0,212,255,0.38);
+  }
+
+  .pick-box {
+    width: 100%; padding: 13px; border-radius: 14px; text-align: left;
+    background: rgba(255,255,255,0.04); border: 1.5px dashed rgba(0,212,255,0.45);
+    color: #fff; cursor: pointer; margin-bottom: 12px;
+  }
+  .url-box {
+    background: rgba(255,255,255,0.03); border: 1px solid var(--glass-border);
+    border-radius: 14px; padding: 11px; margin-bottom: 12px;
+  }
+  .url-in {
+    width: 100%; background: #182136; border: 1px solid var(--glass-border);
+    color: #fff; border-radius: 10px; padding: 10px 11px; font-size: 13px; outline: none;
+    user-select: text;
+  }
+  .url-actions { display: flex; gap: 8px; margin-top: 8px; }
+  .url-btn {
+    border: 1px solid var(--glass-border); background: #182136; color: #fff;
+    border-radius: 10px; padding: 8px 12px; font-size: 12px; font-weight: 800; cursor: pointer;
+  }
+  .url-btn.accent {
+    flex: 1; background: rgba(0,212,255,0.16); border-color: rgba(0,212,255,0.42); color: var(--cyan);
+  }
+  .url-info {
+    margin-top: 8px; font-size: 11.5px; color: var(--green); font-weight: 700; display: none;
+  }
+
   .time-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 12px; }
   .time-cell label { display: block; font-size: 11px; color: var(--muted); font-weight: 700; margin-bottom: 5px; text-align: center; }
   .time-cell input {
     width: 100%; background: #182136; border: 1px solid var(--glass-border);
     color: var(--yellow); border-radius: 11px; padding: 11px 6px; font-size: 18px;
-    font-weight: 900; text-align: center; outline: none;
+    font-weight: 900; text-align: center; outline: none; user-select: text;
   }
-  .preset-row { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 14px; }
+  .preset-row { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 12px; }
   .preset-btn {
     background: #182136; border: 1px solid var(--glass-border); color: var(--cyan);
     padding: 6px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 800; cursor: pointer;
   }
   .est-box {
     background: rgba(0,212,255,0.08); border: 1px solid rgba(0,212,255,0.25);
-    border-radius: 12px; padding: 10px 12px; font-size: 12px; color: #d8f4ff; margin-bottom: 14px;
+    border-radius: 12px; padding: 10px 12px; font-size: 12px; color: #d8f4ff; margin-bottom: 12px;
   }
 
   .toast {
     position: fixed; top: 14px; left: 14px; right: 14px; max-width: 520px; margin: 0 auto;
     background: rgba(16,24,42,0.96); border: 1px solid var(--cyan); color: #fff;
     padding: 10px 14px; border-radius: 13px; font-size: 12px; font-weight: 700; text-align: center;
-    display: none; z-index: 99; box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+    line-height: 1.45; display: none; z-index: 99; box-shadow: 0 8px 24px rgba(0,0,0,0.6);
   }
 </style>
 </head>
@@ -289,20 +323,16 @@
   <div class="home-head">
     <div>
       <div class="brand"><span>AKS</span> Video Splitter</div>
-      <div class="sub-brand">Fast Lossless Splitter • Private Project Storage</div>
+      <div class="sub-brand">v1.1 • File & Direct URL Stream Splitter</div>
     </div>
     <div class="pill-badge">∞ No Size Limit</div>
   </div>
 
   <div class="scroll-body">
     <div class="hero-card">
-      <div class="hero-top">
-        <div>
-          <div class="hero-title">✂ ဗီဒီယို အပိုင်းခွဲမည် (Lossless Fast)</div>
-          <div class="hero-sub">ဖိုင်ဆိုဒ် အကန့်အသတ်မရှိ • နာရီ / မိနစ် / စက္ကန့် အတိအကျ ပိုင်းထုတ်ပြီး Private Project ထဲ သိမ်းပေးပါမယ်</div>
-        </div>
-      </div>
-      <button class="hero-btn" onclick="openNewProjectSheet()">✂ ဗီဒီယို ထည့်မည် →</button>
+      <div class="hero-title">✂ ဗီဒီယို အပိုင်းခွဲမည် (File + Direct Link)</div>
+      <div class="hero-sub">ဖုန်းထဲက ဗီဒီယိုဖိုင် (သို့) Direct Video Link ထည့်ပြီး ထပ် Download ဆွဲစရာမလိုဘဲ တစ်ခါတည်း အပိုင်းခွဲထုတ်နိုင်ပါပြီ</div>
+      <button class="hero-btn" onclick="openNewProjectSheet()">✂ ဗီဒီယို / Link ထည့်မည် →</button>
     </div>
 
     <input id="searchIn" class="search-box" placeholder="🔍 Project နာမည် ရှာဖွေရန်..." oninput="renderHomeProjects()" />
@@ -383,10 +413,34 @@
       <button class="nav-back" onclick="closeNewProjectSheet()">✕</button>
     </div>
 
-    <button class="pick-box" onclick="pickVideoFromPhone()">
-      <div style="font-size:13.5px;font-weight:800;color:var(--cyan)" id="pickedName">📁 ဖုန်းထဲမှ ဗီဒီယို ရွေးရန် နှိပ်ပါ</div>
-      <div style="font-size:11px;color:var(--muted);margin-top:4px" id="pickedMeta">File Size အကန့်အသတ်မရှိ (2GB+ / 10 နာရီ ဗီဒီယိုများပါ မြန်မြန်ခွဲနိုင်သည်)</div>
-    </button>
+    <!-- MODE SWITCHER -->
+    <div class="mode-tabs">
+      <button class="mode-tab active" id="tabFile" onclick="setSourceMode('file')">📁 ဖုန်းထဲမှ ဗီဒီယို</button>
+      <button class="mode-tab" id="tabUrl" onclick="setSourceMode('url')">🌐 Direct Video Link</button>
+    </div>
+
+    <!-- LOCAL FILE PICKER -->
+    <div id="fileSourceArea">
+      <button class="pick-box" onclick="pickVideoFromPhone()">
+        <div style="font-size:13.5px;font-weight:800;color:var(--cyan)" id="pickedName">📁 ဖုန်းထဲမှ ဗီဒီယို ရွေးရန် နှိပ်ပါ</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:4px" id="pickedMeta">File Size အကန့်အသတ်မရှိ (2GB+ ဗီဒီယိုများပါ မြန်မြန်ခွဲနိုင်သည်)</div>
+      </button>
+    </div>
+
+    <!-- DIRECT URL STREAM INPUT -->
+    <div id="urlSourceArea" style="display:none">
+      <div class="url-box">
+        <input id="directUrlIn" class="url-in" placeholder="https://.../video.mp4 (Direct Stream Link)" oninput="onUrlInputChange()" />
+        <div class="url-actions">
+          <button class="url-btn" onclick="pasteDirectUrl()">📋 Paste</button>
+          <button class="url-btn accent" id="inspectUrlBtn" onclick="inspectDirectUrl()">🔍 Link စစ်ဆေးမည်</button>
+        </div>
+        <div id="urlInfoBox" class="url-info"></div>
+        <div style="font-size:10.5px;color:var(--muted);margin-top:7px;line-height:1.4;">
+          💡 Telegram ဗီဒီယိုဆိုရင် File-to-Link Bot ကထုတ်ပေးတဲ့ Direct Link ကိုထည့်ပါ — ဖုန်းထဲထပ် Down စရာမလိုဘဲ တန်းခွဲပေးပါမယ်
+        </div>
+      </div>
+    </div>
 
     <div style="font-size:12px;font-weight:800;color:var(--muted);margin-bottom:8px;">တစ်ပိုင်းလျှင် ကြာချိန် သတ်မှတ်ပါ (နာရီ : မိနစ် : စက္ကန့်)</div>
     <div class="time-grid">
@@ -428,7 +482,9 @@ let serverPort = hasNative() ? window.SplitterBridge.getServerPort() : 0;
 let projects = [];
 let activeSlide = 'home';
 let openProjectId = null;
-let pickedVideo = null; // {uri, name, sizeBytes, durationMs}
+let sourceMode = 'file'; // 'file' | 'url'
+let pickedVideo = null;  // {uri, name, sizeBytes, durationMs}
+let inspectedUrlVideo = null; // {uri, name, sizeBytes, durationMs}
 
 // Player state
 const mxVideo = document.getElementById('mxVideo');
@@ -446,7 +502,7 @@ function toast(msg) {
   t.textContent = msg;
   t.style.display = 'block';
   clearTimeout(t._tm);
-  t._tm = setTimeout(() => t.style.display = 'none', 2800);
+  t._tm = setTimeout(() => t.style.display = 'none', 3200);
 }
 
 function fmtMs(ms) {
@@ -460,7 +516,7 @@ function fmtMs(ms) {
 }
 
 function fmtSize(bytes) {
-  if (!bytes || bytes <= 0) return '0 MB';
+  if (!bytes || bytes <= 0) return 'Stream';
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
   if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
   return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
@@ -478,13 +534,9 @@ function mediaUrl(projId, fileName) {
 /* ================= SLIDE NAVIGATION ================= */
 function goSlide(name) {
   activeSlide = name;
-  const sHome = document.getElementById('slideHome');
-  const sParts = document.getElementById('slideParts');
-  const sPlayer = document.getElementById('slidePlayer');
-
-  sHome.className = 'slide' + (name === 'home' ? ' active' : ' left');
-  sParts.className = 'slide' + (name === 'parts' ? ' active' : (name === 'player' ? ' left' : ''));
-  sPlayer.className = 'slide' + (name === 'player' ? ' active' : '');
+  document.getElementById('slideHome').className = 'slide' + (name === 'home' ? ' active' : ' left');
+  document.getElementById('slideParts').className = 'slide' + (name === 'parts' ? ' active' : (name === 'player' ? ' left' : ''));
+  document.getElementById('slidePlayer').className = 'slide' + (name === 'player' ? ' active' : '');
 }
 
 /* ================= LOAD & RENDER PROJECTS (SLIDE 1) ================= */
@@ -505,7 +557,7 @@ function renderHomeProjects() {
 
   if (!filtered.length) {
     list.innerHTML = `<div style="text-align:center;color:var(--muted);padding:38px 16px;font-size:13px;">
-      Project မရှိသေးပါ။ <b>✂ ဗီဒီယို ထည့်မည်</b> ကိုနှိပ်ပြီး အပိုင်းခွဲလိုက်ပါ။
+      Project မရှိသေးပါ။ <b>✂ ဗီဒီယို / Link ထည့်မည်</b> ကိုနှိပ်ပြီး အပိုင်းခွဲလိုက်ပါ။
     </div>`;
     return;
   }
@@ -513,9 +565,10 @@ function renderHomeProjects() {
   list.innerHTML = filtered.map(p => {
     const isSplitting = p.status === 'splitting';
     const partCount = (p.parts || []).length;
+    const srcBadge = p.sourceType === 'url' ? '🌐 URL Stream' : 'Lossless';
     const thumbHtml = p.hasThumb
       ? `<img src="${mediaUrl(p.id, 'thumb.jpg')}" alt="" />`
-      : `<span style="font-size:24px">🎬</span>`;
+      : `<span style="font-size:24px">${p.sourceType === 'url' ? '🌐' : '🎬'}</span>`;
     return `
       <div class="proj-card" onclick="openProject('${esc(p.id)}')">
         <div class="proj-thumb">
@@ -533,7 +586,7 @@ function renderHomeProjects() {
             <span class="tag gold">📦 ${partCount}${isSplitting && p.expectedParts ? '/' + p.expectedParts : ''} Parts</span>
           </div>
           <div class="proj-meta">
-            <span>${fmtSize(p.sizeBytes)} • Lossless</span>
+            <span>${fmtSize(p.sizeBytes)} • ${srcBadge}</span>
             <span class="open-chip">OPEN PARTS ›</span>
           </div>
           ${isSplitting ? `<div class="mini-prog"><div class="mini-prog-fill" style="width:${p.progress || 0}%"></div></div>` : ''}
@@ -629,7 +682,7 @@ function cancelActiveSplit() {
   if (hasNative()) window.SplitterBridge.cancelSplit();
 }
 
-/* ================= NEW PROJECT & SPLIT FLOW ================= */
+/* ================= NEW PROJECT & SOURCE TABS ================= */
 function openNewProjectSheet() {
   document.getElementById('newSheetBg').classList.add('open');
   updateSplitEstimate();
@@ -637,6 +690,15 @@ function openNewProjectSheet() {
 
 function closeNewProjectSheet() {
   document.getElementById('newSheetBg').classList.remove('open');
+}
+
+function setSourceMode(mode) {
+  sourceMode = mode;
+  document.getElementById('tabFile').classList.toggle('active', mode === 'file');
+  document.getElementById('tabUrl').classList.toggle('active', mode === 'url');
+  document.getElementById('fileSourceArea').style.display = mode === 'file' ? 'block' : 'none';
+  document.getElementById('urlSourceArea').style.display = mode === 'url' ? 'block' : 'none';
+  updateSplitEstimate();
 }
 
 function pickVideoFromPhone() {
@@ -649,6 +711,55 @@ window.onNativeVideoPicked = function(jsonStr) {
   document.getElementById('pickedName').textContent = '🎬 ' + pickedVideo.name;
   document.getElementById('pickedMeta').textContent =
     `${fmtMs(pickedVideo.durationMs)} • ${fmtSize(pickedVideo.sizeBytes)} • အသင့်ခွဲနိုင်ပါပြီ`;
+  updateSplitEstimate();
+};
+
+function onUrlInputChange() {
+  inspectedUrlVideo = null;
+  document.getElementById('urlInfoBox').style.display = 'none';
+  updateSplitEstimate();
+}
+
+async function pasteDirectUrl() {
+  try {
+    const txt = await navigator.clipboard.readText();
+    if (txt) {
+      document.getElementById('directUrlIn').value = txt.trim();
+      onUrlInputChange();
+    }
+  } catch (_) {
+    toast('URL အကွက်ထဲ ဖိထားပြီး Paste လုပ်ပါ');
+  }
+}
+
+function inspectDirectUrl() {
+  const url = (document.getElementById('directUrlIn').value || '').trim();
+  if (!url) return toast('Direct Video Link အရင်ထည့်ပါ');
+  if (!hasNative()) return toast('APK Install တင်ပြီးမှ စစ်ဆေးနိုင်ပါမယ်');
+
+  const btn = document.getElementById('inspectUrlBtn');
+  btn.textContent = '⏳ စစ်ဆေးနေသည်...';
+  btn.disabled = true;
+  window.SplitterBridge.inspectVideoUrl(url);
+}
+
+window.onNativeUrlInspected = function(jsonStr) {
+  const btn = document.getElementById('inspectUrlBtn');
+  btn.textContent = '🔍 Link စစ်ဆေးမည်';
+  btn.disabled = false;
+
+  const info = JSON.parse(jsonStr);
+  const box = document.getElementById('urlInfoBox');
+  if (!info.ok) {
+    inspectedUrlVideo = null;
+    box.style.display = 'none';
+    toast(info.error || 'Link စစ်ဆေး၍မရပါ');
+    return;
+  }
+
+  inspectedUrlVideo = info;
+  box.style.display = 'block';
+  box.textContent = `✓ ${info.name} • ${fmtMs(info.durationMs)} • ${fmtSize(info.sizeBytes)}`;
   updateSplitEstimate();
 };
 
@@ -673,8 +784,9 @@ function updateSplitEstimate() {
     box.innerHTML = '⚠ အနည်းဆုံး <b>2 စက္ကန့်</b> နှင့်အထက် သတ်မှတ်ပေးပါ';
     return;
   }
-  if (pickedVideo && pickedVideo.durationMs > 0) {
-    const est = Math.max(1, Math.ceil((pickedVideo.durationMs / 1000) / sec));
+  const activeVid = sourceMode === 'url' ? inspectedUrlVideo : pickedVideo;
+  if (activeVid && activeVid.durationMs > 0) {
+    const est = Math.max(1, Math.ceil((activeVid.durationMs / 1000) / sec));
     box.innerHTML = `✂ တစ်ပိုင်းလျှင် <b>${fmtMs(sec * 1000)}</b> စီဖြင့် ခန့်မှန်း <b>${est} Parts</b> (Part-1 မှ Part-${est}) ထွက်လာပါမယ်။`;
   } else {
     box.innerHTML = `✂ တစ်ပိုင်းလျှင် <b>${fmtMs(sec * 1000)}</b> စီ ခွဲထုတ်ပြီး Private Project အဖြစ် သိမ်းပေးပါမယ်။`;
@@ -682,18 +794,37 @@ function updateSplitEstimate() {
 }
 
 function startSplitNow() {
-  if (!pickedVideo || !pickedVideo.uri) {
-    toast('ဖုန်းထဲမှ ဗီဒီယို အရင်ရွေးပေးပါ');
-    pickVideoFromPhone();
-    return;
-  }
   const splitSec = getSplitSeconds();
   if (splitSec < 2) return toast('အနည်းဆုံး 2 စက္ကန့် ထည့်ပေးပါ');
 
-  closeNewProjectSheet();
-  if (hasNative()) {
-    window.SplitterBridge.startSplit(pickedVideo.uri, pickedVideo.name, pickedVideo.sizeBytes || 0, splitSec);
-    toast('⚡ Fast Lossless Split စတင်နေပါပြီ...');
+  if (sourceMode === 'file') {
+    if (!pickedVideo || !pickedVideo.uri) {
+      toast('ဖုန်းထဲမှ ဗီဒီယို အရင်ရွေးပေးပါ');
+      pickVideoFromPhone();
+      return;
+    }
+    closeNewProjectSheet();
+    if (hasNative()) {
+      window.SplitterBridge.startSplit(pickedVideo.uri, pickedVideo.name, pickedVideo.sizeBytes || 0, splitSec);
+      toast('⚡ Fast Lossless Split စတင်နေပါပြီ...');
+    }
+  } else {
+    const rawUrl = (document.getElementById('directUrlIn').value || '').trim();
+    if (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://')) {
+      return toast('http:// သို့မဟုတ် https:// Direct Link ထည့်ပေးပါ');
+    }
+    if (rawUrl.toLowerCase().includes('t.me/') || rawUrl.toLowerCase().includes('telegram.me/')) {
+      return toast('t.me လင့်ခ် တိုက်ရိုက်မရပါ — File-to-Link Bot မှ Direct Link ထည့်ပေးပါ');
+    }
+    const uri = inspectedUrlVideo ? inspectedUrlVideo.uri : rawUrl;
+    const name = inspectedUrlVideo ? inspectedUrlVideo.name : ('Stream_' + (Date.now() % 100000) + '.mp4');
+    const size = inspectedUrlVideo ? (inspectedUrlVideo.sizeBytes || 0) : 0;
+
+    closeNewProjectSheet();
+    if (hasNative()) {
+      window.SplitterBridge.startSplit(uri, name, size, splitSec);
+      toast('🌐 URL Stream မှ တိုက်ရိုက် အပိုင်းခွဲနေပါပြီ...');
+    }
   }
 }
 
@@ -877,7 +1008,6 @@ function showGestureHud(txt) {
   gestureHudTm = setTimeout(() => el.style.display = 'none', 900);
 }
 
-// MX Gestures: Left swipe = Brightness, Right swipe = Volume, Horizontal = Seek, Double tap = +-10s
 const mxStage = document.getElementById('mxStage');
 let gTouch = null;
 let lastTapMs = 0;
